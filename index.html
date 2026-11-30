@@ -1,0 +1,130 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>[hidden]{display:none!important}body{margin:0}</style><title>Calculatrice</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Mise en page : une calculatrice de bureau centrée ; les notes la remplacent */
+:root{--bg:#dfe5e3;--body:#f7f9f8;--ink:#17231f;--muted:#5d6d67;--key:#e7edeb;--op:#cbdcd5;--accent:#146b52;--on:#fff;--lcd:#c4d3b8;--danger:#a63224;
+--ui:"Space Grotesk",system-ui,sans-serif;--digits:"Space Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1514;--body:#1a2321;--ink:#e6eeeb;--muted:#93a59e;--key:#273331;--op:#2f473f;--accent:#5ac7a4;--on:#08221a;--lcd:#aebfa2;--danger:#ff8d7d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1514;--body:#1a2321;--ink:#e6eeeb;--muted:#93a59e;--key:#273331;--op:#2f473f;--accent:#5ac7a4;--on:#08221a;--lcd:#aebfa2;--danger:#ff8d7d;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--ui)}
+main{display:flex;justify-content:center;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.panel{width:100%;max-width:360px;background:var(--body);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 32px #0002}
+h1{margin:0;font-size:15px;font-weight:600;color:var(--muted)}
+.screen{background:var(--lcd);color:#18230f;border-radius:10px;padding:12px 14px;text-align:right;font-family:var(--digits);min-width:0}
+#hist{font-size:13px;min-height:20px;opacity:.7;overflow-wrap:anywhere}
+#disp{font-size:34px;line-height:1.25;overflow-wrap:anywhere}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+button{font:inherit;color:var(--ink);background:var(--key);border:0;border-radius:10px;padding:10px 14px;cursor:pointer;touch-action:manipulation}
+.keys button{font-family:var(--digits);font-size:21px;height:58px;padding:0}
+.keys button.op{background:var(--op)}
+.keys button.eq{background:var(--accent);color:var(--on)}
+button:hover{filter:brightness(1.05)}button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.primary{background:var(--accent);color:var(--on)}
+#list{display:flex;gap:6px;overflow-x:auto;padding:3px}
+#list button{white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis;flex:none;font-size:13px}
+#list button[aria-current="true"]{background:var(--op);font-weight:600}
+textarea,input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--op);border-radius:10px;padding:10px;min-width:0}
+textarea{width:100%;height:280px;resize:vertical;line-height:1.5}
+#del{color:var(--danger)}
+.small{font-size:13px;color:var(--muted);margin:0}
+summary{cursor:pointer;font-size:14px}
+form{display:flex;gap:8px;margin-top:10px}form input{flex:1;width:0}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600&family=Space+Mono&display=swap">
+<main>
+<section class="panel" id="calc">
+  <h1>Calculatrice</h1>
+  <div class="screen" aria-live="polite"><div id="hist"></div><div id="disp">0</div></div>
+  <div class="keys" id="keys"></div>
+</section>
+<section class="panel" id="notes" hidden>
+  <div class="row"><h1>Mes notes</h1><button id="lock" class="primary">Masquer</button></div>
+  <div id="list"></div>
+  <textarea id="text" aria-label="Contenu de la note" placeholder="Écris ta note ici"></textarea>
+  <div class="row"><button id="add">Nouvelle note</button><button id="del">Supprimer</button></div>
+  <p class="small" id="status" role="status"></p>
+  <details><summary>Changer le code secret</summary>
+    <form id="codeForm"><input id="code" inputmode="numeric" maxlength="12" placeholder="4 à 12 chiffres" aria-label="Nouveau code"><button>Enregistrer</button></form>
+    <p class="small" id="codeMsg" role="status"></p>
+  </details>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let code=load('calc.code','1234'),notes=load('calc.notes',['']),cur=0,expr='',done=false;
+if(!Array.isArray(notes)||!notes.length)notes=[''];
+
+function compute(s){
+  const t=s.match(/\d+\.?\d*(e[+-]?\d+)?%?|\.\d+%?|[+\-×÷]/g)||[];let i=0;
+  const num=()=>{let sign=1;while(t[i]==='-'){sign=-sign;i++}const x=t[i++];if(x===undefined)return NaN;return sign*(x.endsWith('%')?parseFloat(x)/100:parseFloat(x))};
+  const term=()=>{let v=num();while(t[i]==='×'||t[i]==='÷'){const o=t[i++],b=num();v=o==='×'?v*b:v/b}return v};
+  let v=term();while(t[i]==='+'||t[i]==='-'){const o=t[i++],b=term();v=o==='+'?v+b:v-b}
+  return i<t.length?NaN:v;
+}
+function show(){$('disp').textContent=(expr||'0').replace(/\./g,',')}
+function press(k){
+  const isOp='+-×÷'.includes(k);
+  if(k==='C'){expr='';done=false;$('hist').textContent=''}
+  else if(k==='⌫'){expr=done?'':expr.slice(0,-1);done=false}
+  else if(k==='='){
+    if(expr===code){expr='';$('hist').textContent='';show();openNotes();return}
+    if(!expr)return;
+    const r=compute(expr);$('hist').textContent=expr.replace(/\./g,',')+' =';
+    if(!isFinite(r)){expr='';done=false;$('disp').textContent='Erreur';return}
+    expr=String(parseFloat(r.toPrecision(12)));done=true;
+  }else{
+    if(expr.length>=60)return;
+    if(done&&!isOp&&k!=='%')expr='';
+    done=false;
+    const last=(expr.match(/[^+\-×÷]*$/)||[''])[0];
+    if(isOp){
+      if(!expr){if(k!=='-')return}
+      else if(/[+\-×÷]$/.test(expr)){
+        if(k==='-'&&/[×÷]$/.test(expr)){}else{expr=expr.replace(/[+\-×÷]+$/,'');if(!expr&&k!=='-')return}
+      }
+    }else if(k==='.'){if(/[.%e]/.test(last))return;if(!last)k='0.'}
+    else if(k==='%'){if(!/[\d.]$/.test(last))return}
+    else if(last.endsWith('%'))return;
+    expr+=k;
+  }
+  show();
+}
+['C','⌫','%','÷','7','8','9','×','4','5','6','-','1','2','3','+','00','0','.','='].forEach(k=>{
+  const b=document.createElement('button');b.type='button';
+  b.textContent=k==='.'?',':k==='-'?'−':k;
+  if(k==='⌫')b.setAttribute('aria-label','Effacer un caractère');
+  if('C⌫%÷×-+'.includes(k))b.className='op';if(k==='=')b.className='eq';
+  b.onclick=()=>{if(k==='00'){press('0');press('0')}else press(k)};
+  $('keys').appendChild(b);
+});
+
+function render(){
+  $('list').replaceChildren(...notes.map((n,i)=>{const b=document.createElement('button');b.textContent=n.trim().split('\n')[0]||'Note '+(i+1);b.setAttribute('aria-current',i===cur);b.onclick=()=>{cur=i;disarm();render()};return b}));
+  if($('text').value!==notes[cur])$('text').value=notes[cur];
+}
+function persist(){$('status').textContent=save('calc.notes',notes)?'Enregistré sur cet appareil.':'Impossible d’enregistrer dans ce navigateur : copie tes notes avant de fermer.'}
+let armed=false;
+function disarm(){armed=false;$('del').textContent='Supprimer'}
+function openNotes(){$('calc').hidden=true;$('notes').hidden=false;render()}
+function lock(){disarm();$('notes').hidden=true;$('calc').hidden=false;$('text').value='';$('list').replaceChildren();$('status').textContent='';$('codeMsg').textContent='';document.querySelector('details').open=false;document.activeElement.blur()}
+$('text').oninput=()=>{notes[cur]=$('text').value;disarm();persist();render()};
+$('add').onclick=()=>{notes.push('');cur=notes.length-1;disarm();persist();render();$('text').focus()};
+$('del').onclick=()=>{if(!armed){armed=true;$('del').textContent='Confirmer la suppression';return}notes.splice(cur,1);if(!notes.length)notes=[''];cur=Math.max(0,cur-1);disarm();persist();render()};
+$('lock').onclick=lock;
+$('codeForm').onsubmit=e=>{e.preventDefault();const v=$('code').value;
+  if(!/^[1-9]\d{3,11}$/.test(v)&&!/^0\d{3,11}$/.test(v)){$('codeMsg').textContent='Entre 4 à 12 chiffres.';return}
+  code=v;$('code').value='';$('codeMsg').textContent=save('calc.code',v)?'Nouveau code enregistré.':'Code actif seulement jusqu’à la fermeture de la page.'};
+document.addEventListener('keydown',e=>{
+  if(!$('notes').hidden){if(e.key==='Escape')lock();return}
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const m={'*':'×','/':'÷',',':'.',Enter:'=',Backspace:'⌫',Escape:'C',Delete:'C'};
+  const k=m[e.key]||e.key;
+  if(/^[0-9+\-×÷.%=C⌫]$/.test(k)){e.preventDefault();press(k)}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('notes').hidden)lock()});
+</script>
